@@ -1,4 +1,8 @@
-﻿using System.Text;
+﻿using ClosedXML.Excel;
+using Microsoft.Win32;
+using System.Globalization;
+using System.IO;
+using System.Text;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Data;
@@ -8,9 +12,7 @@ using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Navigation;
 using System.Windows.Shapes;
-using System.IO;
-using ClosedXML.Excel;
-using Microsoft.Win32;
+using System.Xml.Serialization;
 
 namespace TransportTask
 {
@@ -19,336 +21,239 @@ namespace TransportTask
     /// </summary>
     public partial class MainWindow : Window
     {
-        private TextBox[,] costBoxes;
-        private TextBox[] supplyBoxes;
-        private TextBox[] demandBoxes;
-        private int curM;
-        private int curN;
-
-        // результаты последнего решения (для выгрузки в Excel)
-        private Problem lastProblem;
-        private string lastMethod;
-        private int[,] lastInitial;
-        private bool[,] lastInitialBasis;
-        private int[,] lastOptimal;
-        private bool[,] lastOptimalBasis;
-        private int[] lastU;
-        private int[] lastV;
+        private readonly List<TextBox> objectiveBoxes = new List<TextBox>();
+        private readonly List<List<TextBox>> coefficientBoxes = new List<List<TextBox>>();
+        private readonly List<ComboBox> signBoxes = new List<ComboBox>();
+        private readonly List<TextBox> rightPartBoxes = new List<TextBox>();
 
         public MainWindow()
         {
             InitializeComponent();
-            BuildTable(3, 5);
+            CreateInputTable(4, 3);
+            LoadVariant21Data();
         }
 
-        // ---------- построение таблицы ввода ----------
-
-        private void BuildTable(int m, int n)
+        private void CreateTable_Click(object sender, RoutedEventArgs e)
         {
-            curM = m;
-            curN = n;
-            InputGrid.Children.Clear();
-            InputGrid.RowDefinitions.Clear();
-            InputGrid.ColumnDefinitions.Clear();
-
-            for (int j = 0; j < n + 2; j++)
-                InputGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            for (int i = 0; i < m + 2; i++)
-                InputGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-
-            costBoxes = new TextBox[m, n];
-            supplyBoxes = new TextBox[m];
-            demandBoxes = new TextBox[n];
-
-            for (int j = 0; j < n; j++)
-                AddLabel("B" + (j + 1), 0, j + 1);
-            AddLabel("Запасы", 0, n + 1);
-
-            for (int i = 0; i < m; i++)
+            int variables, constraints;
+            if (!int.TryParse(VariableCountBox.Text, out variables) || !int.TryParse(ConstraintCountBox.Text, out constraints)
+                || variables < 1 || variables > 20 || constraints < 1 || constraints > 20)
             {
-                AddLabel("A" + (i + 1), i + 1, 0);
-                for (int j = 0; j < n; j++)
-                {
-                    costBoxes[i, j] = AddBox(i + 1, j + 1);
-                }
-                supplyBoxes[i] = AddBox(i + 1, n + 1);
-            }
-
-            AddLabel("Потребности", m + 1, 0);
-            for (int j = 0; j < n; j++)
-                demandBoxes[j] = AddBox(m + 1, j + 1);
-        }
-
-        private void AddLabel(string text, int row, int col)
-        {
-            TextBlock tb = new TextBlock();
-            tb.Text = text;
-            tb.Margin = new Thickness(4);
-            tb.VerticalAlignment = VerticalAlignment.Center;
-            Grid.SetRow(tb, row);
-            Grid.SetColumn(tb, col);
-            InputGrid.Children.Add(tb);
-        }
-
-        private TextBox AddBox(int row, int col)
-        {
-            TextBox tb = new TextBox();
-            tb.Width = 60;
-            tb.Margin = new Thickness(2);
-            tb.Text = "";
-            Grid.SetRow(tb, row);
-            Grid.SetColumn(tb, col);
-            InputGrid.Children.Add(tb);
-            return tb;
-        }
-
-        // ---------- кнопки ----------
-
-        private void Create_Click(object sender, RoutedEventArgs e)
-        {
-            int m, n;
-            if (!int.TryParse(TbM.Text, out m) || !int.TryParse(TbN.Text, out n) ||
-                m < 1 || n < 1 || m > 15 || n > 15)
-            {
-                MessageBox.Show("Введите количество поставщиков и потребителей (от 1 до 15).");
+                MessageBox.Show("Количество переменных и ограничений должно быть от 1 до 20.", "Проверка данных", MessageBoxButton.OK, MessageBoxImage.Warning);
                 return;
             }
-            BuildTable(m, n);
+            CreateInputTable(variables, constraints);
         }
 
-        private void LoadExcel_Click(object sender, RoutedEventArgs e)
+        private void CreateInputTable(int variables, int constraints)
         {
-            OpenFileDialog dlg = new OpenFileDialog();
-            dlg.Filter = "Excel (*.xlsx)|*.xlsx";
-            if (dlg.ShowDialog() != true) return;
+            objectiveBoxes.Clear();
+            coefficientBoxes.Clear();
+            signBoxes.Clear();
+            rightPartBoxes.Clear();
+            ObjectivePanel.Children.Clear();
+            ConstraintsGrid.Children.Clear();
+            ConstraintsGrid.RowDefinitions.Clear();
+            ConstraintsGrid.ColumnDefinitions.Clear();
 
-            try
+            for (int j = 0; j < variables; j++)
             {
-                int[,] c;
-                int[] a;
-                int[] b;
-                if (!XlsxReader.ReadProblem(dlg.FileName, out c, out a, out b))
+                StackPanel cell = new StackPanel { Margin = new Thickness(5) };
+                cell.Children.Add(new TextBlock { Text = "x" + (j + 1), HorizontalAlignment = HorizontalAlignment.Center, FontWeight = FontWeights.Bold });
+                TextBox box = new TextBox { Text = "0", Width = 75, HorizontalContentAlignment = HorizontalAlignment.Center };
+                objectiveBoxes.Add(box);
+                cell.Children.Add(box);
+                ObjectivePanel.Children.Add(cell);
+            }
+
+            int columnCount = variables + 3;
+            for (int c = 0; c < columnCount; c++)
+                ConstraintsGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = c == 0 ? new GridLength(105) : (c <= variables ? new GridLength(85) : new GridLength(105)) });
+
+            AddHeader("Ограничение", 0, 0);
+            for (int j = 0; j < variables; j++) AddHeader("x" + (j + 1), j + 1, 0);
+            AddHeader("Знак", variables + 1, 0);
+            AddHeader("Правая часть", variables + 2, 0);
+
+            for (int i = 0; i < constraints; i++)
+            {
+                ConstraintsGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+                TextBlock rowTitle = new TextBlock { Text = "Ограничение " + (i + 1), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(4) };
+                Grid.SetRow(rowTitle, i + 1); Grid.SetColumn(rowTitle, 0); ConstraintsGrid.Children.Add(rowTitle);
+                List<TextBox> rowBoxes = new List<TextBox>();
+                for (int j = 0; j < variables; j++)
                 {
-                    MessageBox.Show("В файле не найдена таблица: нужна строка «Потребности» с числами и строки стоимостей над ней.");
-                    return;
+                    TextBox box = new TextBox { Text = "0", HorizontalContentAlignment = HorizontalAlignment.Center, MinWidth = 65 };
+                    rowBoxes.Add(box);
+                    Grid.SetRow(box, i + 1); Grid.SetColumn(box, j + 1); ConstraintsGrid.Children.Add(box);
                 }
+                coefficientBoxes.Add(rowBoxes);
+                ComboBox sign = new ComboBox { Margin = new Thickness(3), MinWidth = 85, SelectedIndex = 0 };
+                sign.Items.Add("≤"); sign.Items.Add("≥"); sign.Items.Add("=");
+                signBoxes.Add(sign);
+                Grid.SetRow(sign, i + 1); Grid.SetColumn(sign, variables + 1); ConstraintsGrid.Children.Add(sign);
+                TextBox right = new TextBox { Text = "0", HorizontalContentAlignment = HorizontalAlignment.Center };
+                rightPartBoxes.Add(right);
+                Grid.SetRow(right, i + 1); Grid.SetColumn(right, variables + 2); ConstraintsGrid.Children.Add(right);
+            }
+            ConstraintsGrid.RowDefinitions.Insert(0, new RowDefinition { Height = GridLength.Auto });
+            ResultText.Text = "Таблица создана. Заполните коэффициенты задачи.";
+            IterationsText.Text = "";
+            DetailsText.Clear();
+        }
 
-                TbM.Text = a.Length.ToString();
-                TbN.Text = b.Length.ToString();
-                BuildTable(a.Length, b.Length);
-                for (int i = 0; i < a.Length; i++)
+        private void AddHeader(string text, int column, int row)
+        {
+            Border border = new Border { Background = new SolidColorBrush(Color.FromRgb(225, 233, 242)), Padding = new Thickness(5), Margin = new Thickness(2) };
+            border.Child = new TextBlock { Text = text, FontWeight = FontWeights.Bold, HorizontalAlignment = HorizontalAlignment.Center };
+            Grid.SetRow(border, row); Grid.SetColumn(border, column); ConstraintsGrid.Children.Add(border);
+        }
+
+        private LinearProgrammingTask ReadTask()
+        {
+            int n = objectiveBoxes.Count;
+            double[] objective = objectiveBoxes.Select((b, i) => ParseNumber(b.Text, "Целевая функция, x" + (i + 1))).ToArray();
+            List<LinearConstraint> constraints = new List<LinearConstraint>();
+            for (int i = 0; i < coefficientBoxes.Count; i++)
+            {
+                double[] coefficients = coefficientBoxes[i].Select((b, j) => ParseNumber(b.Text, "Ограничение " + (i + 1) + ", x" + (j + 1))).ToArray();
+                double right = ParseNumber(rightPartBoxes[i].Text, "Правая часть ограничения " + (i + 1));
+                constraints.Add(new LinearConstraint
                 {
-                    supplyBoxes[i].Text = a[i].ToString();
-                    for (int j = 0; j < b.Length; j++)
-                        costBoxes[i, j].Text = c[i, j].ToString();
-                }
-                for (int j = 0; j < b.Length; j++)
-                    demandBoxes[j].Text = b[j].ToString();
-
-                TbOutput.Clear();
-                lastProblem = null;
+                    Coefficients = coefficients,
+                    RightPart = right,
+                    Sign = (ConstraintSign)signBoxes[i].SelectedIndex
+                });
             }
-            catch (Exception ex)
+            return new LinearProgrammingTask
             {
-                MessageBox.Show("Не удалось прочитать файл: " + ex.Message);
-            }
+                IsMaximization = ObjectiveTypeBox.SelectedIndex == 0,
+                Objective = objective,
+                Constraints = constraints.ToArray()
+            };
         }
 
-        private bool ReadInput(out int[,] c, out int[] a, out int[] b)
+        private double ParseNumber(string text, string field)
         {
-            c = new int[curM, curN];
-            a = new int[curM];
-            b = new int[curN];
-
-            for (int i = 0; i < curM; i++)
-            {
-                if (!ParseCell(supplyBoxes[i], out a[i])) return false;
-                for (int j = 0; j < curN; j++)
-                    if (!ParseCell(costBoxes[i, j], out c[i, j])) return false;
-            }
-            for (int j = 0; j < curN; j++)
-                if (!ParseCell(demandBoxes[j], out b[j])) return false;
-            return true;
-        }
-
-        private bool ParseCell(TextBox tb, out int value)
-        {
-            if (tb.Text.Trim() == "")
-            {
-                value = 0;
-                return true;
-            }
-            if (!int.TryParse(tb.Text.Trim(), out value) || value < 0)
-            {
-                MessageBox.Show("Все значения должны быть целыми неотрицательными числами.");
-                tb.Focus();
-                return false;
-            }
-            return true;
+            double value;
+            string normalized = (text ?? "").Trim().Replace(',', '.');
+            if (!double.TryParse(normalized, NumberStyles.Float, CultureInfo.InvariantCulture, out value) || double.IsNaN(value) || double.IsInfinity(value))
+                throw new ArgumentException("Проверьте поле «" + field + "». Введите число.");
+            return value;
         }
 
         private void Solve_Click(object sender, RoutedEventArgs e)
         {
-            int[,] c;
-            int[] a;
-            int[] b;
-            if (!ReadInput(out c, out a, out b)) return;
-
-            StringBuilder sb = new StringBuilder();
-
-            // 1. проверка баланса
-            int sumA = Solver.Sum(a);
-            int sumB = Solver.Sum(b);
-            sb.AppendLine("Сумма запасов = " + sumA + ", сумма потребностей = " + sumB);
-
-            Problem p = Solver.Balance(c, a, b);
-
-            if (sumA == sumB)
-            {
-                sb.AppendLine("Задача сбалансирована (закрытая).");
-            }
-            else if (sumA > sumB)
-            {
-                sb.AppendLine("Задача НЕ сбалансирована: запасы больше потребностей.");
-                sb.AppendLine("Добавлен фиктивный потребитель (столбец) с потребностью " + (sumA - sumB) + ", стоимости = 0.");
-            }
-            else
-            {
-                sb.AppendLine("Задача НЕ сбалансирована: потребности больше запасов.");
-                sb.AppendLine("Добавлен фиктивный поставщик (строка) с запасом " + (sumB - sumA) + ", стоимости = 0.");
-            }
-
-            sb.AppendLine();
-            sb.AppendLine("Таблица стоимостей:");
-            sb.Append(Solver.CostTable(p));
-            sb.AppendLine();
-
-            // 2. начальный план выбранным методом
-            int[,] x;
-            bool[,] basis;
-            if (CbMethod.SelectedIndex == 0)
-            {
-                sb.AppendLine("=== Метод северо-западного угла ===");
-                x = Solver.NorthWest(p, out basis);
-            }
-            else
-            {
-                sb.AppendLine("=== Метод минимального элемента ===");
-                x = Solver.MinElement(p, out basis);
-            }
-            sb.Append(Solver.PlanTable(p, x, basis));
-            sb.AppendLine("Стоимость перевозок: " + Solver.TotalCost(p, x));
-
-            // запоминаем начальный план (Optimize меняет x и basis на месте)
-            lastProblem = p;
-            lastMethod = CbMethod.SelectedIndex == 0 ? "Метод северо-западного угла" : "Метод минимального элемента";
-            lastInitial = (int[,])x.Clone();
-            lastInitialBasis = (bool[,])basis.Clone();
-            sb.AppendLine();
-
-            // 3. метод потенциалов (шаги не выводим, только готовая таблица)
-            sb.AppendLine("=== Метод потенциалов ===");
-            int[] u;
-            int[] v;
-            int[,] opt = Solver.Optimize(p, x, basis, new StringBuilder(), out u, out v);
-            sb.Append(Solver.PlanTable(p, opt, basis));
-            sb.AppendLine("Минимальная стоимость перевозок: " + Solver.TotalCost(p, opt));
-
-            lastOptimal = opt;
-            lastOptimalBasis = basis;
-            lastU = u;
-            lastV = v;
-
-            TbOutput.Text = sb.ToString();
-        }
-
-        // ---------- очистить ----------
-
-        private void Clear_Click(object sender, RoutedEventArgs e)
-        {
-            for (int i = 0; i < curM; i++)
-            {
-                supplyBoxes[i].Text = "";
-                for (int j = 0; j < curN; j++)
-                    costBoxes[i, j].Text = "";
-            }
-            for (int j = 0; j < curN; j++)
-                demandBoxes[j].Text = "";
-
-            TbOutput.Clear();
-            lastProblem = null;
-        }
-
-        // ---------- выгрузка в Excel ----------
-
-        private void Export_Click(object sender, RoutedEventArgs e)
-        {
-            if (lastProblem == null)
-            {
-                MessageBox.Show("Сначала нажмите «Решить».");
-                return;
-            }
-
-            SaveFileDialog dlg = new SaveFileDialog();
-            dlg.Filter = "Excel (*.xlsx)|*.xlsx";
-            dlg.FileName = "Решение.xlsx";
-            if (dlg.ShowDialog() != true) return;
-
             try
             {
-                XlsxWriter xw = new XlsxWriter();
-                Problem p = lastProblem;
-                int row = 1;
-
-                xw.Set(row, 1, "Исходная задача (после балансировки)");
-                row = WriteTable(xw, row + 1, p, null, null);
-
-                xw.Set(row, 1, lastMethod);
-                row = WriteTable(xw, row + 1, p, lastInitial, lastInitialBasis);
-                xw.Set(row - 1, 1, "Стоимость перевозок");
-                xw.Set(row - 1, 2, Solver.TotalCost(p, lastInitial));
-                row++;
-
-                xw.Set(row, 1, "Метод потенциалов");
-                row = WriteTable(xw, row + 1, p, lastOptimal, lastOptimalBasis);
-                xw.Set(row - 1, 1, "Минимальная стоимость перевозок");
-                xw.Set(row - 1, 2, Solver.TotalCost(p, lastOptimal));
-
-                xw.Save(dlg.FileName);
-                MessageBox.Show("Файл сохранён.");
+                LinearProgrammingTask task = ReadTask();
+                SimplexResult result = new SimplexSolver().Solve(task);
+                if (!result.Success)
+                {
+                    ResultText.Text = result.Message;
+                    ResultText.Foreground = Brushes.DarkRed;
+                }
+                else
+                {
+                    StringBuilder answer = new StringBuilder();
+                    answer.AppendLine("Оптимальное решение найдено:");
+                    for (int i = 0; i < result.Variables.Length; i++)
+                        answer.AppendLine("x" + (i + 1) + " = " + result.Variables[i].ToString("0.####", CultureInfo.CurrentCulture));
+                    answer.Append("Максимальное/минимальное значение F = ").Append(result.ObjectiveValue.ToString("0.####", CultureInfo.CurrentCulture));
+                    ResultText.Text = answer.ToString();
+                    ResultText.Foreground = Brushes.DarkGreen;
+                }
+                IterationsText.Text = "Количество итераций: " + result.Iterations;
+                DetailsText.Text = result.Details;
             }
             catch (Exception ex)
             {
-                MessageBox.Show("Не удалось сохранить файл: " + ex.Message);
+                MessageBox.Show(ex.Message, "Ошибка ввода или решения", MessageBoxButton.OK, MessageBoxImage.Warning);
             }
         }
 
-        // Пишет таблицу. Если x == null — пишет стоимости, иначе план перевозок.
-        // Возвращает номер строки после таблицы (+ пустая строка).
-        private int WriteTable(XlsxWriter xw, int row, Problem p, int[,] x, bool[,] basis)
+        private void Clear_Click(object sender, RoutedEventArgs e)
         {
-            for (int j = 0; j < p.N; j++)
-                xw.Set(row, j + 2, Solver.ColName(p, j));
-            xw.Set(row, p.N + 2, "Запасы");
+            foreach (TextBox box in objectiveBoxes) box.Text = "0";
+            foreach (List<TextBox> row in coefficientBoxes) foreach (TextBox box in row) box.Text = "0";
+            foreach (ComboBox sign in signBoxes) sign.SelectedIndex = 0;
+            foreach (TextBox box in rightPartBoxes) box.Text = "0";
+            ResultText.Text = "Поля очищены. Введите новую задачу.";
+            ResultText.Foreground = Brushes.Black;
+            IterationsText.Text = "";
+            DetailsText.Clear();
+        }
 
-            for (int i = 0; i < p.M; i++)
+        private void LoadVariant21_Click(object sender, RoutedEventArgs e)
+        {
+            VariableCountBox.Text = "4";
+            ConstraintCountBox.Text = "3";
+            CreateInputTable(4, 3);
+            LoadVariant21Data();
+        }
+
+        private void LoadVariant21Data()
+        {
+            double[] objective = { 60, 70, 120, 130 };
+            double[,] matrix = { { 1, 1, 1, 1 }, { 6, 5, 4, 3 }, { 4, 6, 10, 13 } };
+            double[] right = { 16, 110, 100 };
+            for (int j = 0; j < 4; j++) objectiveBoxes[j].Text = objective[j].ToString(CultureInfo.InvariantCulture);
+            for (int i = 0; i < 3; i++)
             {
-                xw.Set(row + 1 + i, 1, Solver.RowName(p, i));
-                for (int j = 0; j < p.N; j++)
-                {
-                    if (x == null)
-                        xw.Set(row + 1 + i, j + 2, p.C[i, j]);
-                    else if (x[i, j] != 0 || basis[i, j])
-                        xw.Set(row + 1 + i, j + 2, x[i, j]);
-                }
-                xw.Set(row + 1 + i, p.N + 2, p.A[i]);
+                for (int j = 0; j < 4; j++) coefficientBoxes[i][j].Text = matrix[i, j].ToString(CultureInfo.InvariantCulture);
+                signBoxes[i].SelectedIndex = 0;
+                rightPartBoxes[i].Text = right[i].ToString(CultureInfo.InvariantCulture);
             }
+            ObjectiveTypeBox.SelectedIndex = 0;
+            ResultText.Text = "Загружены исходные данные варианта 21. Нажмите «Решить».";
+            ResultText.Foreground = Brushes.Black;
+            DetailsText.Clear();
+        }
 
-            xw.Set(row + p.M + 1, 1, "Потребности");
-            for (int j = 0; j < p.N; j++)
-                xw.Set(row + p.M + 1, j + 2, p.B[j]);
+        private void Save_Click(object sender, RoutedEventArgs e)
+        {
+            try
+            {
+                LinearProgrammingTask task = ReadTask();
+                SaveFileDialog dialog = new SaveFileDialog { Filter = "Файл задачи XML (*.xml)|*.xml", DefaultExt = ".xml", FileName = "Задача.xml" };
+                if (dialog.ShowDialog() == true)
+                {
+                    XmlSerializer serializer = new XmlSerializer(typeof(LinearProgrammingTask));
+                    using (FileStream stream = new FileStream(dialog.FileName, FileMode.Create)) serializer.Serialize(stream, task);
+                    MessageBox.Show("Задача сохранена.", "Сохранение", MessageBoxButton.OK, MessageBoxImage.Information);
+                }
+            }
+            catch (Exception ex) { MessageBox.Show(ex.Message, "Ошибка сохранения", MessageBoxButton.OK, MessageBoxImage.Warning); }
+        }
 
-            return row + p.M + 3;
+        private void Open_Click(object sender, RoutedEventArgs e)
+        {
+            OpenFileDialog dialog = new OpenFileDialog { Filter = "Файл задачи XML (*.xml)|*.xml" };
+            if (dialog.ShowDialog() != true) return;
+            try
+            {
+                LinearProgrammingTask task;
+                XmlSerializer serializer = new XmlSerializer(typeof(LinearProgrammingTask));
+                using (FileStream stream = new FileStream(dialog.FileName, FileMode.Open)) task = (LinearProgrammingTask)serializer.Deserialize(stream);
+                if (task.Objective == null || task.Objective.Length < 1 || task.Objective.Length > 20 || task.Constraints == null || task.Constraints.Length < 1 || task.Constraints.Length > 20)
+                    throw new InvalidDataException("Файл содержит недопустимые размеры задачи.");
+                if (task.Constraints.Any(c => c.Coefficients == null || c.Coefficients.Length != task.Objective.Length))
+                    throw new InvalidDataException("В файле нарушено соответствие количества коэффициентов.");
+                VariableCountBox.Text = task.Objective.Length.ToString();
+                ConstraintCountBox.Text = task.Constraints.Length.ToString();
+                CreateInputTable(task.Objective.Length, task.Constraints.Length);
+                ObjectiveTypeBox.SelectedIndex = task.IsMaximization ? 0 : 1;
+                for (int j = 0; j < task.Objective.Length; j++) objectiveBoxes[j].Text = task.Objective[j].ToString(CultureInfo.InvariantCulture);
+                for (int i = 0; i < task.Constraints.Length; i++)
+                {
+                    for (int j = 0; j < task.Objective.Length; j++) coefficientBoxes[i][j].Text = task.Constraints[i].Coefficients[j].ToString(CultureInfo.InvariantCulture);
+                    signBoxes[i].SelectedIndex = (int)task.Constraints[i].Sign;
+                    rightPartBoxes[i].Text = task.Constraints[i].RightPart.ToString(CultureInfo.InvariantCulture);
+                }
+                ResultText.Text = "Задача загружена из файла.";
+                DetailsText.Clear();
+            }
+            catch (Exception ex) { MessageBox.Show("Не удалось загрузить задачу: " + ex.Message, "Ошибка загрузки", MessageBoxButton.OK, MessageBoxImage.Error); }
         }
     }
 }

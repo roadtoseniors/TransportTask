@@ -6,41 +6,72 @@
         xmlns:local="clr-namespace:TransportTask"
         mc:Ignorable="d"
         Title="Транспортная задача" Height="720" Width="900">
-	<Grid Margin="8">
-		<Grid.RowDefinitions>
-			<RowDefinition Height="Auto"/>
-			<RowDefinition Height="Auto"/>
-			<RowDefinition Height="Auto"/>
-			<RowDefinition Height="*"/>
-		</Grid.RowDefinitions>
+    <Grid Background="#F3F5F8">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+        </Grid.RowDefinitions>
+        <Border Grid.Row="0" Background="#26364A" Padding="18">
+            <StackPanel>
+                <TextBlock Text="СИМПЛЕКС-МЕТОД" Foreground="White" FontSize="23" FontWeight="Bold"/>
+                <TextBlock Text="Решение задач линейного программирования" Foreground="#D5DFEA" FontSize="13" Margin="0,4,0,0"/>
+            </StackPanel>
+        </Border>
+        <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
+            <StackPanel Margin="18">
+                <GroupBox Header="Параметры задачи" Padding="10" Margin="0,0,0,12">
+                    <WrapPanel VerticalAlignment="Center">
+                        <TextBlock Text="Количество переменных:" VerticalAlignment="Center" Margin="4"/>
+                        <TextBox x:Name="VariableCountBox" Text="4" Width="55"/>
+                        <TextBlock Text="Количество ограничений:" VerticalAlignment="Center" Margin="12,4,4,4"/>
+                        <TextBox x:Name="ConstraintCountBox" Text="3" Width="55"/>
+                        <Button Content="Создать таблицу" Click="CreateTable_Click" Background="#DCE8F5"/>
+                        <Button Content="Загрузить вариант 21" Click="LoadVariant21_Click" Background="#E4F2E8"/>
+                    </WrapPanel>
+                </GroupBox>
 
-		<StackPanel Grid.Row="0" Orientation="Horizontal" Margin="0,0,0,8">
-			<TextBlock Text="Поставщиков:" VerticalAlignment="Center"/>
-			<TextBox x:Name="TbM" Width="40" Text="3" Margin="4,0,12,0"/>
-			<TextBlock Text="Потребителей:" VerticalAlignment="Center"/>
-			<TextBox x:Name="TbN" Width="40" Text="5" Margin="4,0,12,0"/>
-			<Button Content="Создать таблицу" Click="Create_Click" Padding="6,2" Margin="0,0,8,0"/>
-			<Button Content="Загрузить из Excel" Click="LoadExcel_Click" Padding="6,2"/>
-		</StackPanel>
+                <GroupBox Header="Целевая функция" Padding="10" Margin="0,0,0,12">
+                    <StackPanel>
+                        <WrapPanel VerticalAlignment="Center">
+                            <TextBlock Text="Тип задачи:" VerticalAlignment="Center" Margin="4"/>
+                            <ComboBox x:Name="ObjectiveTypeBox" Width="150" SelectedIndex="0" Margin="4">
+                                <ComboBoxItem Content="Максимум"/>
+                                <ComboBoxItem Content="Минимум"/>
+                            </ComboBox>
+                        </WrapPanel>
+                        <TextBlock Text="Коэффициенты при переменных:" Margin="4,8,4,2"/>
+                        <WrapPanel x:Name="ObjectivePanel"/>
+                    </StackPanel>
+                </GroupBox>
 
-		<ScrollViewer Grid.Row="1" MaxHeight="260" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto">
-			<Grid x:Name="InputGrid"/>
-		</ScrollViewer>
+                <GroupBox Header="Система ограничений" Padding="10" Margin="0,0,0,12">
+                    <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
+                        <StackPanel>
+                            <Grid x:Name="ConstraintsGrid"/>
+                        </StackPanel>
+                    </ScrollViewer>
+                </GroupBox>
 
-		<StackPanel Grid.Row="2" Orientation="Horizontal" Margin="0,8,0,8">
-			<TextBlock Text="Метод:" VerticalAlignment="Center"/>
-			<ComboBox x:Name="CbMethod" Width="220" SelectedIndex="0" Margin="4,0,12,0">
-				<ComboBoxItem Content="Северо-западного угла"/>
-				<ComboBoxItem Content="Минимального элемента"/>
-			</ComboBox>
-			<Button Content="Решить" Click="Solve_Click" Padding="12,2" Margin="0,0,8,0"/>
-			<Button Content="Очистить" Click="Clear_Click" Padding="12,2" Margin="0,0,8,0"/>
-			<Button Content="Выгрузить в Excel" Click="Export_Click" Padding="12,2"/>
-		</StackPanel>
+                <WrapPanel HorizontalAlignment="Left" Margin="0,0,0,12">
+                    <Button Content="Решить" Click="Solve_Click" Background="#CDEBD5" FontWeight="Bold" MinWidth="120"/>
+                    <Button Content="Очистить" Click="Clear_Click" Background="#F5DDDD" MinWidth="110"/>
+                    <Button Content="Сохранить в файл" Click="Save_Click" MinWidth="135"/>
+                    <Button Content="Загрузить из файла" Click="Open_Click" MinWidth="145"/>
+                </WrapPanel>
 
-		<TextBox x:Name="TbOutput" Grid.Row="3" IsReadOnly="True" FontFamily="Consolas"
-                 AcceptsReturn="True" TextWrapping="NoWrap"
-                 VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto"/>
-	</Grid>
+                <GroupBox Header="Результат решения" Padding="10" Margin="0,0,0,12">
+                    <StackPanel>
+                        <TextBlock x:Name="ResultText" Text="Введите коэффициенты и нажмите «Решить»." FontSize="15" TextWrapping="Wrap" Margin="4"/>
+                        <TextBlock x:Name="IterationsText" Foreground="#526477" Margin="4"/>
+                    </StackPanel>
+                </GroupBox>
+                <GroupBox Header="Ход решения и симплекс-таблицы" Padding="8">
+                    <TextBox x:Name="DetailsText" IsReadOnly="True" AcceptsReturn="True" TextWrapping="NoWrap"
+                             VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto"
+                             FontFamily="Consolas" FontSize="12" MinHeight="180" MaxHeight="330"/>
+                </GroupBox>
+            </StackPanel>
+        </ScrollViewer>
+    </Grid>
 
 </Window>
